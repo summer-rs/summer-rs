@@ -5,12 +5,12 @@ use crate::config::{
 };
 use crate::Router;
 use anyhow::Context;
+use axum::extract::{MatchedPath, Request};
 use axum::http::StatusCode;
 use std::path::PathBuf;
 use std::str::FromStr;
 use std::time::Duration;
 use summer::error::Result;
-use tower_http::trace::DefaultMakeSpan;
 use tower_http::trace::DefaultOnRequest;
 use tower_http::trace::DefaultOnResponse;
 use tower_http::{
@@ -43,7 +43,7 @@ pub(crate) fn apply_middleware(mut router: Router, middleware: Middlewares) -> R
             let level = level.into();
             router = router.layer(
                 TraceLayer::new_for_http()
-                    .make_span_with(DefaultMakeSpan::default().level(level))
+                    .make_span_with(move |request: &Request| request_span(request, level))
                     .on_request(DefaultOnRequest::default().level(level))
                     .on_response(DefaultOnResponse::default().level(level))
                     .on_eos(DefaultOnEos::default().level(level)),
@@ -81,6 +81,33 @@ pub(crate) fn apply_middleware(mut router: Router, middleware: Middlewares) -> R
         }
     }
     router
+}
+
+fn request_span(request: &Request, level: tracing::Level) -> tracing::Span {
+    let method = match request.method().as_str() {
+        method @ ("GET" | "HEAD" | "POST" | "PUT" | "DELETE" | "CONNECT" | "OPTIONS" | "TRACE"
+        | "PATCH") => method,
+        _ => "OTHER",
+    };
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or("<unmatched>", MatchedPath::as_str);
+
+    // Each tracing callsite requires a compile-time level.
+    macro_rules! span {
+        ($level:expr) => {
+            tracing::span!(target: "tower_http::trace::make_span", $level, "request",
+                method = %method, route = %route, version = ?request.version())
+        };
+    }
+    match level {
+        tracing::Level::ERROR => span!(tracing::Level::ERROR),
+        tracing::Level::WARN => span!(tracing::Level::WARN),
+        tracing::Level::INFO => span!(tracing::Level::INFO),
+        tracing::Level::DEBUG => span!(tracing::Level::DEBUG),
+        tracing::Level::TRACE => span!(tracing::Level::TRACE),
+    }
 }
 
 fn apply_static_dir(router: Router, static_assets: StaticAssetsMiddleware) -> Router {
@@ -175,6 +202,77 @@ mod tests {
     use summer::plugin::ComponentRegistry;
     use summer::App;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn trace_spans_use_registered_routes_and_bounded_methods() {
+        use std::collections::BTreeMap;
+        use std::sync::{Arc, Mutex};
+        use tracing::span::{Attributes, Id};
+        use tracing_subscriber::{layer::Context, prelude::*, Layer, Registry};
+
+        type Fields = BTreeMap<String, String>;
+
+        #[derive(Clone, Default)]
+        struct RequestSpans(Arc<Mutex<Vec<(tracing::Level, Fields)>>>);
+
+        impl Layer<Registry> for RequestSpans {
+            fn on_new_span(&self, attrs: &Attributes<'_>, _: &Id, _: Context<'_, Registry>) {
+                if attrs.metadata().name() == "request" {
+                    let mut fields = Fields::new();
+                    attrs.record(
+                        &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                            fields.insert(field.name().to_owned(), format!("{value:?}"));
+                        },
+                    );
+                    self.0
+                        .lock()
+                        .unwrap()
+                        .push((*attrs.metadata().level(), fields));
+                }
+            }
+        }
+
+        let spans = RequestSpans::default();
+        let subscriber = tracing_subscriber::registry().with(spans.clone());
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let config = serde_json::from_value(serde_json::json!({
+            "logger": { "enable": true, "level": "warn" }
+        }))
+        .unwrap();
+        let router = super::apply_middleware(
+            crate::Router::new().route("/items/{id}", post(upload_handler)),
+            config,
+        );
+        for (method, uri, status) in [
+            ("POST", "/items/42?view=compact", StatusCode::OK),
+            ("CUSTOM", "/missing?view=compact", StatusCode::NOT_FOUND),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("x-example", "example-header")
+                .body(axum::body::Body::from("example-body"))
+                .unwrap();
+            assert_eq!(
+                router.clone().oneshot(request).await.unwrap().status(),
+                status
+            );
+        }
+        let spans = spans.0.lock().unwrap();
+        assert_eq!(spans.len(), 2);
+        for ((level, fields), (method, route)) in spans
+            .iter()
+            .zip([("POST", "/items/{id}"), ("OTHER", "<unmatched>")])
+        {
+            assert_eq!(*level, tracing::Level::WARN);
+            let expected = Fields::from([
+                ("method".to_owned(), method.to_owned()),
+                ("route".to_owned(), route.to_owned()),
+                ("version".to_owned(), "HTTP/1.1".to_owned()),
+            ]);
+            assert_eq!(fields, &expected);
+        }
+    }
 
     async fn upload_handler(body: Bytes) -> String {
         format!("Received {} bytes", body.len())

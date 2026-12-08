@@ -58,6 +58,7 @@ rmpv = { workspace = true, optional = true, features = ["with-serde"] }
 aide = { workspace = true, optional = true }
 
 [dev-dependencies]
+tracing-subscriber = { workspace = true }
 summer-sqlx = { path = "../summer-sqlx" }
 serde_json = { workspace = true }
 tower = { workspace = true }

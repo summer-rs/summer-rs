@@ -51,6 +51,8 @@ cors = { enable = true, allow_origins = [
 static = { enable = true, uri = "/static", path = "static", precompressed = true, fallback = "index.html" }
 ```
 
+The request logger records the registered Axum route template in the `route` span field (for example, `/items/{id}`). Unmatched requests use `<unmatched>`. The `method` field uses `OTHER` for extension methods. Dashboards using the previous `uri` field should group by `route`.
+
 > **NOTE**: The above middleware configuration can integrate the middleware provided in the tower ecosystem. Of course, if you are very familiar with the tower ecosystem, you can also configure it yourself by writing code without enabling these middleware. The following are relevant document links:
 > * [tower](https://docs.rs/tower/latest/tower/)
 > * [tower-http](https://docs.rs/tower-http/latest/tower_http/)

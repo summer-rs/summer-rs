@@ -50,6 +50,8 @@ cors = { enable = true, allow_origins = [
 static = { enable = true, uri = "/static", path = "static", precompressed = true, fallback = "index.html" }
 ```
 
+请求日志的 `route` 字段记录 Axum 注册的路由模板，例如 `/items/{id}`。未匹配的请求记为 `<unmatched>`，扩展方法的 `method` 记为 `OTHER`。使用旧字段 `uri` 的看板可改用 `route` 分组。
+
 > **NOTE**: 通过上面的middleware配置可以集成tower生态中提供的中间件。当然如果你对tower生态非常熟悉，也可以不启用这些middleware，通过编写代码自行配置。下面是相关的文档链接：
 > * [tower](https://docs.rs/tower/latest/tower/)
 > * [tower-http](https://docs.rs/tower-http/latest/tower_http/)

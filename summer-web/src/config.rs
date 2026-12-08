@@ -101,8 +101,7 @@ pub struct Middlewares {
     pub compression: Option<EnableMiddleware>,
     /// Middleware that limit the payload request.
     pub limit_payload: Option<LimitPayloadMiddleware>,
-    /// Middleware that improve the tracing logger and adding trace id for each
-    /// request.
+    /// Trace requests using their registered route template, HTTP method and version.
     pub logger: Option<TraceLoggerMiddleware>,
     /// catch any code panic and log the error.
     pub catch_panic: Option<EnableMiddleware>,
@@ -138,7 +137,7 @@ pub struct StaticAssetsMiddleware {
     pub path: String,
 }
 
-/// CORS middleware configuration
+/// Request tracing middleware configuration
 #[derive(Debug, Clone, JsonSchema, Deserialize)]
 pub struct TraceLoggerMiddleware {
     /// toggle enable
