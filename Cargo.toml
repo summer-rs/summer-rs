@@ -112,6 +112,7 @@ tracing-error = "0.2"
 tracing-log = "0.2"
 tracing-opentelemetry = "0.32"
 tracing-subscriber = "0.3"
+jiff = "0.2"
 uuid = "1"
 nacos-sdk = { version = "0.8", default-features = false }
 local-ip-address = "0.6"

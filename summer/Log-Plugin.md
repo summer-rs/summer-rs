@@ -25,7 +25,7 @@ override_filter = "info,axum=debug" # Override the default log filter level, and
 file = { enable = true } # Whether to write logs to files, which is not enabled by default
 ```
 
-> The [time_pattern](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/index.html) here is implemented using [chrono](https://docs.rs/chrono). If you need to customize it, you can refer to [chrono's formatting syntax](https://docs.rs/chrono/latest/chrono/format/strftime/index.html).
+> The [time_pattern](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/fmt/time/index.html) here uses strftime syntax and is implemented with the [jiff](https://docs.rs/jiff) crate, which accepts the same specifiers as chrono (including `%.3f` and `%:z`). See [the supported specifiers](https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html) if you need to customize it.
 
 You can also configure the log file in more detail
 ```toml
