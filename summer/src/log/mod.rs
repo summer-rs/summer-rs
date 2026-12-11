@@ -14,9 +14,9 @@ use std::sync::OnceLock;
 use tracing_appender::non_blocking::WorkerGuard;
 use tracing_error::ErrorLayer;
 use tracing_subscriber::filter::EnvFilter;
-use tracing_subscriber::fmt::time::{ChronoLocal, ChronoUtc, FormatTime, SystemTime, Uptime};
-use tracing_subscriber::Layer;
+use tracing_subscriber::fmt::time::{FormatTime, SystemTime, Uptime};
 use tracing_subscriber::fmt::{self, MakeWriter};
+use tracing_subscriber::Layer;
 
 /// Built-in Log plugin based on [tracing](https://docs.rs/tracing)
 pub(crate) struct LogPlugin;
@@ -120,18 +120,12 @@ impl LoggerConfig {
             TimeStyle::Uptime => {
                 self.build_layer_with_timer(make_writer, format, Uptime::default(), ansi)
             }
-            TimeStyle::ChronoLocal => self.build_layer_with_timer(
-                make_writer,
-                format,
-                ChronoLocal::new(time_pattern.to_string()),
-                ansi,
-            ),
-            TimeStyle::ChronoUtc => self.build_layer_with_timer(
-                make_writer,
-                format,
-                ChronoUtc::new(time_pattern.to_string()),
-                ansi,
-            ),
+            TimeStyle::Local => {
+                self.build_layer_with_timer(make_writer, format, time_pattern.timer(false), ansi)
+            }
+            TimeStyle::Utc => {
+                self.build_layer_with_timer(make_writer, format, time_pattern.timer(true), ansi)
+            }
             TimeStyle::None => self.build_layer_without_timer(make_writer, format, ansi),
         }
     }
