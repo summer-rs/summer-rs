@@ -55,6 +55,7 @@ pub fn auto_inject_service(app: &mut AppBuilder) -> Result<()> {
     while !pending.is_empty() {
         let mut next_pending = Vec::new();
         let mut progress_made = false;
+        let mut first_error = None;
 
         for registrar in pending {
             match registrar.install_service(app) {
@@ -62,15 +63,17 @@ pub fn auto_inject_service(app: &mut AppBuilder) -> Result<()> {
                     installed += 1;
                     progress_made = true;
                 }
-                Err(_) => {
+                Err(error) => {
+                    first_error.get_or_insert(error);
                     next_pending.push(registrar);
                 }
             }
         }
 
-        if !progress_made && !next_pending.is_empty() {
-            if let Some(first) = next_pending.first() {
-                return first.install_service(app);
+        if !progress_made {
+            if let Some(error) = first_error {
+                // Preserve the failed pass's diagnostic without running initialization again.
+                return Err(error);
             }
         }
 
