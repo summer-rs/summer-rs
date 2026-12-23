@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **changed**: log timestamps (`time_style = "local"` / `"utc"`) are formatted with `jiff` instead of the unmaintained `chrono` ([RUSTSEC-2026-0543](https://rustsec.org/advisories/RUSTSEC-2026-0543.html)). `time_pattern` keeps chrono's strftime syntax (`%.3f`, `%:z`, ...); an invalid pattern now fails at startup instead of when logging.
+
 ## 0.7.2
 
 - **fixed**: rename banner to "summer". ([#250])

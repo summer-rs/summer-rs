@@ -1,7 +1,13 @@
 use crate::config::Configurable;
+use jiff::fmt::strtime::BrokenDownTime;
+use jiff::fmt::StdFmtWrite;
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::fmt::Display;
+use tracing_subscriber::fmt::format::Writer;
+use tracing_subscriber::fmt::time::FormatTime;
 
 impl Configurable for LoggerConfig {
     fn config_prefix() -> &'static str {
@@ -43,7 +49,7 @@ pub(crate) struct LoggerConfig {
     pub time_style: TimeStyle,
 
     #[serde(default)]
-    pub time_pattern: ChronoTimePattern,
+    pub time_pattern: TimePattern,
 
     #[serde(default)]
     pub with_fields: Vec<WithFields>,
@@ -119,31 +125,67 @@ pub(crate) enum TimeStyle {
     /// Retrieve and print the relative elapsed wall-clock time since an epoch.
     #[serde(rename = "uptime")]
     Uptime,
-    /// Formats local times and UTC times with FormatTime implementations that use the chrono crate.
+    /// Formats the current local time with `time_pattern`.
     #[default]
     #[serde(rename = "local")]
-    ChronoLocal,
-    /// Formats the current UTC time using a formatter from the chrono crate.
+    Local,
+    /// Formats the current UTC time with `time_pattern`.
     #[serde(rename = "utc")]
-    ChronoUtc,
+    Utc,
     #[serde(rename = "none")]
     None,
 }
 
 #[derive(Debug, Clone, JsonSchema, Deserialize)]
 #[serde(transparent)]
-pub(crate) struct ChronoTimePattern(String);
+pub(crate) struct TimePattern(String);
 
-impl Default for ChronoTimePattern {
+impl Default for TimePattern {
     fn default() -> Self {
         Self("%Y-%m-%dT%H:%M:%S".to_string())
     }
 }
 
-#[allow(clippy::to_string_trait_impl)]
-impl ToString for ChronoTimePattern {
-    fn to_string(&self) -> String {
-        self.0.to_string()
+impl TimePattern {
+    /// A timer that formats the current local (or UTC) time with this strftime pattern.
+    ///
+    /// Panics if the pattern is invalid, so a typo fails at startup instead of on every log line.
+    pub(crate) fn timer(&self, utc: bool) -> PatternTime {
+        let timer = PatternTime {
+            pattern: self.0.clone(),
+            utc,
+        };
+        if let Err(e) = BrokenDownTime::from(&timer.now()).to_string(&timer.pattern) {
+            panic!(
+                "logger time_pattern `{}` is not a valid strftime pattern: {e}",
+                timer.pattern
+            );
+        }
+        timer
+    }
+}
+
+/// Formats the current time with a strftime pattern via jiff (chrono-compatible, e.g. `%.3f`, `%:z`).
+pub(crate) struct PatternTime {
+    pattern: String,
+    utc: bool,
+}
+
+impl PatternTime {
+    fn now(&self) -> Zoned {
+        if self.utc {
+            Timestamp::now().to_zoned(TimeZone::UTC)
+        } else {
+            Zoned::now()
+        }
+    }
+}
+
+impl FormatTime for PatternTime {
+    fn format_time(&self, w: &mut Writer<'_>) -> std::fmt::Result {
+        BrokenDownTime::from(&self.now())
+            .format(&self.pattern, StdFmtWrite(w))
+            .map_err(|_| std::fmt::Error)
     }
 }
 
@@ -218,5 +260,50 @@ impl Into<tracing_appender::rolling::Rotation> for Rotation {
             Self::Daily => tracing_appender::rolling::Rotation::DAILY,
             Self::Never => tracing_appender::rolling::Rotation::NEVER,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TimePattern;
+    use jiff::civil::date;
+    use jiff::fmt::strtime;
+    use tracing_subscriber::fmt::format::Writer;
+    use tracing_subscriber::fmt::time::FormatTime;
+
+    #[test]
+    fn chrono_style_patterns_keep_working() {
+        let zdt = date(2024, 1, 2)
+            .at(3, 4, 5, 123_456_789)
+            .to_zoned(jiff::tz::offset(1).to_time_zone())
+            .unwrap();
+        for (pattern, expected) in [
+            (TimePattern::default().0.as_str(), "2024-01-02T03:04:05"),
+            ("%Y-%m-%d %H:%M:%S%.3f", "2024-01-02 03:04:05.123"),
+            ("%F %T%.6f %:z", "2024-01-02 03:04:05.123456 +01:00"),
+            ("%Y-%m-%d %H:%M:%S %z", "2024-01-02 03:04:05 +0100"),
+        ] {
+            assert_eq!(
+                strtime::format(pattern, &zdt).unwrap(),
+                expected,
+                "{pattern}"
+            );
+        }
+    }
+
+    #[test]
+    fn timer_writes_a_timestamp() {
+        let mut out = String::new();
+        TimePattern::default()
+            .timer(true)
+            .format_time(&mut Writer::new(&mut out))
+            .unwrap();
+        assert_eq!(out.len(), "2024-01-02T03:04:05".len(), "{out}");
+    }
+
+    #[test]
+    #[should_panic(expected = "not a valid strftime pattern")]
+    fn invalid_pattern_fails_at_startup() {
+        TimePattern("%Y-%".to_string()).timer(false);
     }
 }
