@@ -373,6 +373,10 @@ impl ToTokens for Route {
                     };
                     
                     let (input_tys, output_ty) = utils::extract_fn_types(ast);
+                    let path_tys: Vec<_> = input_tys
+                        .iter()
+                        .filter_map(|ty| utils::extract_path_inner_type(ty))
+                        .collect();
                     let gen_output = if let Some(ty) = output_ty {
                         quote! {
                             for (code, res) in <#ty as ::summer_web::aide::OperationOutput>::inferred_responses(ctx, &mut __operation) {
@@ -394,6 +398,9 @@ impl ToTokens for Route {
                                 ::summer_web::aide::generate::in_context(|ctx| {
                                     #(
                                         <#input_tys as ::summer_web::aide::OperationInput>::operation_input(ctx, &mut __operation);
+                                    )*
+                                    #(
+                                        ::summer_web::openapi::set_path_parameters::<#path_tys>(ctx, &mut __operation, #path);
                                     )*
                                     #gen_output
                                     #status_code_gen

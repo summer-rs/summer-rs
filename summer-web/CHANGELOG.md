@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **fixed**: `*_api` route macros now document the path parameters of `Path<T>` when `T` is a single value or a tuple ([#253])
+
+[#253]: https://github.com/summer-rs/summer-rs/issues/253
+
 ## 0.7.3
 
 - **changed**: in `enable_openapi()`, downgrade `aide::Error::OperationExists` from `error` to `warn` log level.
